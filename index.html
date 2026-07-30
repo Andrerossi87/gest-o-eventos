@@ -338,6 +338,10 @@ tr.item-pendente:hover td{background:#fff5dc;}
       <button style="background:none;border:none;color:rgba(255,255,255,.35);cursor:pointer;padding:3px 5px;border-radius:4px;font-size:13px" title="Sair" onclick="fazerLogout()">↩</button>
       </div>
     </div>
+    <div style="display:flex;align-items:center;gap:8px;padding:8px 14px 4px">
+      <span style="font-size:11px;font-weight:700;color:rgba(255,255,255,.5);letter-spacing:.04em">ANO</span>
+      <select id="ano-global" onchange="setAnoGlobal(this.value)" style="flex:1;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:7px;padding:6px 8px;font-size:12px;font-weight:600;cursor:pointer"></select>
+    </div>
     <nav class="nav">
       <div class="nav-sec">Visão geral</div>
       <button class="nav-item active" onclick="goPage('dashboard',this)">
@@ -378,7 +382,7 @@ tr.item-pendente:hover td{background:#fff5dc;}
       <div class="ph">
         <div><h2>Status</h2><p>Visão geral atualizada em tempo real</p></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <div class="ph-filter">
+          <div class="ph-filter" style="display:none">
             <label>Ano</label>
             <select id="filtro-dash-ano" onchange="renderDashboard()">
               <option value="">Todos</option>
@@ -429,7 +433,7 @@ tr.item-pendente:hover td{background:#fff5dc;}
       <div class="ph">
         <div><h2>Gráficos comparativos</h2><p>Análise de orçado vs realizado e participantes</p></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <div class="ph-filter">
+          <div class="ph-filter" style="display:none">
             <label>Ano</label>
             <select id="filtro-graf-ano" onchange="renderGraficos()">
               <option value="">Todos</option>
@@ -878,6 +882,38 @@ let PERFIL = null;
 let EVENTOS = [];
 let ITENS = [];
 let GASTOS = [];
+// ── ANO GLOBAL ── (dados completos + subconjunto do ano selecionado)
+let EVENTOS_ALL=[], ITENS_ALL=[], GASTOS_ALL=[];
+let ANO_ATUAL = (typeof localStorage!=='undefined' && localStorage.getItem('ano_atual')) || String(new Date().getFullYear());
+function anoDoEvento(ev){ return String(ev.ano||new Date(ev.data_ini+'T00:00:00').getFullYear()); }
+function aplicarAnoGlobal(){
+  const ano=String(ANO_ATUAL);
+  const idsAno=new Set(EVENTOS_ALL.filter(e=>anoDoEvento(e)===ano).map(e=>e.id));
+  EVENTOS=EVENTOS_ALL.filter(e=>anoDoEvento(e)===ano);
+  ITENS=ITENS_ALL.filter(i=>idsAno.has(i.evento_id));
+  GASTOS=GASTOS_ALL.filter(g=>idsAno.has(g.evento_id));
+  const badge=document.getElementById('badge-ev'); if(badge) badge.textContent=EVENTOS.length;
+}
+function anosDisponiveis(){
+  const anos=new Set();
+  EVENTOS_ALL.forEach(e=>anos.add(anoDoEvento(e)));
+  const atual=new Date().getFullYear();
+  anos.add(String(atual)); anos.add(String(atual+1)); anos.add(String(ANO_ATUAL));
+  return [...anos].sort((a,b)=>Number(b)-Number(a));
+}
+function populateAnoGlobal(){
+  const sel=document.getElementById('ano-global'); if(!sel) return;
+  sel.innerHTML=anosDisponiveis().map(a=>`<option value="${a}">${a}</option>`).join('');
+  sel.value=String(ANO_ATUAL);
+}
+function setAnoGlobal(v){
+  ANO_ATUAL=String(v);
+  try{ localStorage.setItem('ano_atual',ANO_ATUAL); }catch(e){}
+  aplicarAnoGlobal();
+  populateAnoGlobal();
+  if(typeof populateCCFilters==='function') populateCCFilters();
+  refreshCurrentPage();
+}
 let charts = {};
 
 // ── UTILS ──
@@ -1020,10 +1056,11 @@ async function carregarDados(){
     sb.from('itens_orcamento').select('*').order('created_at'),
     sb.from('controle_gastos').select('*').order('created_at'),
   ]);
-  EVENTOS=(ev.data||[]).sort((a,b)=>new Date(b.data_ini+'T00:00:00')-new Date(a.data_ini+'T00:00:00'));
-  ITENS=it.data||[];
-  GASTOS=gs.data||[];
-  document.getElementById('badge-ev').textContent=EVENTOS.length;
+  EVENTOS_ALL=(ev.data||[]).sort((a,b)=>new Date(b.data_ini+'T00:00:00')-new Date(a.data_ini+'T00:00:00'));
+  ITENS_ALL=it.data||[];
+  GASTOS_ALL=gs.data||[];
+  aplicarAnoGlobal();
+  populateAnoGlobal();
 }
 
 async function recarregarTela(){ try{ await carregarDados(); populateCCFilters(); }catch(e){} refreshCurrentPage(); }
@@ -1032,16 +1069,16 @@ function setupRealtime(){
   sb.channel('all-changes')
     .on('postgres_changes',{event:'*',schema:'public',table:'eventos'},async()=>{
       const {data}=await sb.from('eventos').select('*').order('data_ini');
-      EVENTOS=data||[]; document.getElementById('badge-ev').textContent=EVENTOS.length;
+      EVENTOS_ALL=data||[]; aplicarAnoGlobal(); populateAnoGlobal();
       populateCCFilters(); refreshCurrentPage();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'itens_orcamento'},async()=>{
       const {data}=await sb.from('itens_orcamento').select('*').order('created_at');
-      ITENS=data||[]; refreshCurrentPage();
+      ITENS_ALL=data||[]; aplicarAnoGlobal(); refreshCurrentPage();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'controle_gastos'},async()=>{
       const {data}=await sb.from('controle_gastos').select('*').order('created_at');
-      GASTOS=data||[]; refreshCurrentPage();
+      GASTOS_ALL=data||[]; aplicarAnoGlobal(); refreshCurrentPage();
     })
     .subscribe();
 }
@@ -2046,7 +2083,7 @@ function renderGraficos(){
 // ── EVENTOS ──
 function abrirModalEvento(id){
   ['mev-nome','mev-obs'].forEach(x=>document.getElementById(x).value='');
-  document.getElementById('mev-ano').value=new Date().getFullYear();
+  document.getElementById('mev-ano').value=ANO_ATUAL||new Date().getFullYear();
   ['mev-ini','mev-fim'].forEach(x=>document.getElementById(x).value='');
   document.getElementById('mev-id').value='';
   document.getElementById('mev-title').textContent='Novo evento';
