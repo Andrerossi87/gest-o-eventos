@@ -1037,6 +1037,32 @@ async function fazerLogin(){
   else err.style.display='none';
 }
 
+// ── CONTROLE DE ACESSO (por e-mail) ──
+// admin  = vê tudo e edita. eventos = vê só a aba Eventos (pode editar nela).
+// E-mail fora da lista entra como 'eventos' (mais restrito), por segurança.
+const ACESSO = {
+  'alice.sanna@moveedu.com.br':'admin',
+  'andre.rossi@moveedu.com.br':'admin',
+  'ana.bastos@moveedu.com.br':'eventos',
+  'maria.brito@moveedu.com.br':'eventos',
+  'rafaella.merchan@moveedu.com.br':'eventos'
+};
+function nivelAcesso(){ return ACESSO[(USER&&USER.email?USER.email:'').toLowerCase().trim()] || 'eventos'; }
+function aplicarAcesso(){
+  const nivel=nivelAcesso();
+  const navs=document.querySelectorAll('.nav .nav-item');
+  const secs=document.querySelectorAll('.nav .nav-sec');
+  if(nivel==='admin'){
+    navs.forEach(n=>n.style.display='');
+    secs.forEach(s=>s.style.display='');
+  } else {
+    navs.forEach(n=>{ n.style.display = (n.id==='nav-eventos') ? '' : 'none'; });
+    secs.forEach(s=>s.style.display='none');
+    const ex=document.getElementById('btn-export-xl'); if(ex) ex.style.display='none';
+  }
+  return nivel;
+}
+
 async function onLogin(user){
   if(USER && USER.id === user.id) return; // already logged in
   USER=user;
@@ -1049,7 +1075,12 @@ async function onLogin(user){
   setupRealtime();
   showLoading(false);
   document.getElementById('screen-login').style.display='none';
-  renderPage('dashboard');
+  if(nivelAcesso()==='admin'){
+    renderPage('dashboard');
+  } else {
+    const nv=document.getElementById('nav-eventos');
+    if(nv) goPage('eventos',nv); else renderPage('eventos');
+  }
 }
 
 function fazerLogout(){ sb.auth.signOut(); }
@@ -1073,6 +1104,8 @@ function configurarUI(){
   document.getElementById('btn-novo-ev').style.display='';
   document.getElementById('btn-novo-item').style.display='';
   document.getElementById('btn-novo-gasto').style.display='';
+  const _nv=aplicarAcesso();
+  document.getElementById('sb-role').textContent = _nv==='admin' ? 'Administrador' : 'Eventos';
 }
 
 // ── DADOS ──
