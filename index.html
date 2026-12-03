@@ -46,7 +46,6 @@ a{color:var(--blue);text-decoration:none;}
 .cc-select-wrap select{width:100%;padding:7px 10px;border:1px solid var(--border2);border-top:none;border-radius:0 0 8px 8px;font-size:12px;color:var(--text);background:var(--surface);outline:none;max-height:180px;font-family:'DM Sans',sans-serif;}
 .cc-select-wrap select:focus{border-color:var(--blue);}
 
-
 /* ── APP SHELL ── */
 #screen-app{display:flex;flex-direction:row;min-height:100vh;}
 
@@ -292,7 +291,6 @@ tr.item-pendente:hover td{background:#fff5dc;}
 </head>
 <body>
 
-
 <!-- ══ LOGIN ══ -->
 <div id="screen-login" style="display:none;position:fixed;inset:0;background:var(--bg);z-index:500;align-items:center;justify-content:center">
   <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--rlg);padding:36px 32px;width:380px;box-shadow:var(--shadow)">
@@ -319,7 +317,6 @@ tr.item-pendente:hover td{background:#fff5dc;}
 
 <!-- ══ LOADING ══ -->
 <div class="loading-overlay" id="loading"><div class="spin2"></div> Conectando...</div>
-
 
 <!-- ══ APP ══ -->
 <div id="screen-app">
@@ -365,6 +362,11 @@ tr.item-pendente:hover td{background:#fff5dc;}
       <button class="nav-item" id="nav-ctrl" onclick="goPage('controle',this)">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><polyline points="8,5 8,8 10.5,10"/></svg>
         Orçamento
+      </button>
+      <div class="nav-sec">Comercial</div>
+      <button class="nav-item" id="nav-fb" onclick="goPage('forbusiness',this)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 5h12v9H2z"/><path d="M5 5V3.5A1.5 1.5 0 0 1 6.5 2h3A1.5 1.5 0 0 1 11 3.5V5"/><line x1="2" y1="9" x2="14" y2="9"/></svg>
+        For Business
       </button>
     </nav>
     <div class="sb-footer">
@@ -693,6 +695,32 @@ tr.item-pendente:hover td{background:#fff5dc;}
               <th style="width:10%">Por</th><th style="width:7%"></th>
             </tr></thead>
             <tbody id="tb-ctrl"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- FOR BUSINESS -->
+    <div class="page" id="page-forbusiness">
+      <div class="ph">
+        <div><h2>Yázigi For Business</h2><p>Pedidos faturados — base alimentada pela equipe comercial</p></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <input type="text" id="fb-busca" placeholder="Buscar cliente, material, unidade..." oninput="fbAplicarFiltro()" style="padding:8px 11px;border:1px solid var(--border2);border-radius:8px;font-size:13px;min-width:220px;background:var(--surface)"/>
+          <select id="fb-uni" onchange="fbAplicarFiltro()" style="padding:8px 11px;border:1px solid var(--border2);border-radius:8px;font-size:13px;background:var(--surface)"><option value="">Todas as unidades</option></select>
+          <select id="fb-status" onchange="fbAplicarFiltro()" style="padding:8px 11px;border:1px solid var(--border2);border-radius:8px;font-size:13px;background:var(--surface)"><option value="">Todos os status</option></select>
+        </div>
+      </div>
+      <div id="fb-fonte" style="font-size:11px;color:var(--text3);margin-bottom:10px"></div>
+      <div class="metrics" id="fb-kpis"></div>
+      <div class="card">
+        <div class="tbl-wrap ctrl-scroll">
+          <table style="table-layout:auto">
+            <thead><tr>
+              <th style="width:9%">Data</th><th style="width:13%">Unidade</th><th style="width:20%">Cliente</th>
+              <th style="width:20%">Material</th><th style="width:6%">Qtde</th><th style="width:12%">Total c/ desc.</th>
+              <th style="width:9%">Status</th><th style="width:7%">NF</th><th style="width:9%">Entrega</th>
+            </tr></thead>
+            <tbody id="tb-fb"></tbody>
           </table>
         </div>
       </div>
@@ -1105,8 +1133,129 @@ function renderPage(id){
   else if(id==='eventos') renderEventos();
   else if(id==='orcamento'){populateEvSelects(); renderOrcamento();}
   else if(id==='controle'){renderControleKPIs();renderControleTabela();}
+  else if(id==='forbusiness') renderForBusiness();
 }
 
+// ── FOR BUSINESS ──
+// Fonte dos dados. Hoje aponta para o snapshot 'yfb.csv' no repositorio.
+// Para alimentacao automatica, troque pela URL da planilha da Grazi publicada
+// como CSV (Google Sheets: Arquivo > Compartilhar > Publicar na web > CSV).
+const YFB_CSV_URL = 'yfb.csv';
+let YFB_DATA = null;          // linhas ja parseadas (array de objetos)
+let YFB_LOADING = false;
+
+function parseCSV(text){
+  const rows=[]; let i=0, field='', row=[], q=false;
+  while(i<text.length){
+    const c=text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){field+='"';i++;} else q=false; }
+      else field+=c;
+    } else {
+      if(c==='"') q=true;
+      else if(c===','){ row.push(field); field=''; }
+      else if(c==='\n'){ row.push(field); rows.push(row); row=[]; field=''; }
+      else if(c==='\r'){ /* ignora */ }
+      else field+=c;
+    }
+    i++;
+  }
+  if(field.length||row.length){ row.push(field); rows.push(row); }
+  if(!rows.length) return [];
+  const head=rows[0].map(h=>h.trim());
+  return rows.slice(1).map(r=>{ const o={}; head.forEach((h,idx)=>o[h]=(r[idx]||'').trim()); return o; });
+}
+
+async function renderForBusiness(){
+  const fonte=document.getElementById('fb-fonte');
+  if(YFB_DATA===null && !YFB_LOADING){
+    YFB_LOADING=true;
+    if(fonte) fonte.textContent='Carregando dados...';
+    try{
+      const resp=await fetch(YFB_CSV_URL+'?t='+Date.now());
+      if(!resp.ok) throw new Error('HTTP '+resp.status);
+      const txt=await resp.text();
+      YFB_DATA=parseCSV(txt).filter(o=>(o['Material']||o['Descrição Cliente']||'').trim()!=='');
+    }catch(e){
+      YFB_LOADING=false;
+      if(fonte) fonte.textContent='';
+      document.getElementById('fb-kpis').innerHTML='';
+      document.getElementById('tb-fb').innerHTML='<tr><td colspan="9" style="padding:18px;text-align:center;color:var(--text3)">Não foi possível carregar a base For Business ('+e.message+'). Verifique se o arquivo yfb.csv está publicado no repositório.</td></tr>';
+      return;
+    }
+    YFB_LOADING=false;
+    fbPreencherSelects();
+  }
+  if(YFB_DATA===null) return; // ainda carregando
+  fbRender();
+}
+
+function fbPreencherSelects(){
+  const uniSel=document.getElementById('fb-uni'), stSel=document.getElementById('fb-status');
+  if(!uniSel||!stSel) return;
+  const unis=[...new Set(YFB_DATA.map(o=>(o['Unidade']||'').trim()).filter(Boolean))].sort();
+  const sts =[...new Set(YFB_DATA.map(o=>(o['Status']||'').trim()).filter(Boolean))].sort();
+  uniSel.innerHTML='<option value="">Todas as unidades</option>'+unis.map(u=>'<option>'+u+'</option>').join('');
+  stSel.innerHTML ='<option value="">Todos os status</option>'+sts.map(s=>'<option>'+s+'</option>').join('');
+}
+
+function fbAplicarFiltro(){ if(YFB_DATA) fbRender(); }
+
+function fbFiltrados(){
+  const q=(document.getElementById('fb-busca')?.value||'').toLowerCase().trim();
+  const uni=document.getElementById('fb-uni')?.value||'';
+  const st=document.getElementById('fb-status')?.value||'';
+  return YFB_DATA.filter(o=>{
+    if(uni && (o['Unidade']||'')!==uni) return false;
+    if(st && (o['Status']||'')!==st) return false;
+    if(q){
+      const blob=((o['Descrição Cliente']||'')+' '+(o['Material']||'')+' '+(o['Descrição']||'')+' '+(o['Unidade']||'')).toLowerCase();
+      if(!blob.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function fbRender(){
+  const dados=fbFiltrados();
+  const totalFat=dados.reduce((s,o)=>s+(parseN(o['Total c/ Desconto'])||0),0);
+  const kits=dados.reduce((s,o)=>s+(parseN(o['Qtde'])||0),0);
+  const pedidos=new Set(dados.map(o=>(o['Ticket']||'').trim()).filter(Boolean)).size;
+  const unis=new Set(dados.map(o=>(o['Unidade']||'').trim()).filter(Boolean)).size;
+  document.getElementById('fb-kpis').innerHTML=
+    kpiFB('Faturado (c/ desc.)', fmtBR(totalFat), '') +
+    kpiFB('Kits vendidos', fmtN(kits), dados.length+' itens') +
+    kpiFB('Pedidos', fmtN(pedidos), '') +
+    kpiFB('Unidades', fmtN(unis), '');
+  const tb=document.getElementById('tb-fb');
+  if(!dados.length){ tb.innerHTML='<tr><td colspan="9" style="padding:18px;text-align:center;color:var(--text3)">Nenhum pedido para os filtros selecionados.</td></tr>'; }
+  else {
+    tb.innerHTML=dados.map(o=>{
+      const nf=(o['Nota Fiscal']||'').trim(); const nfOk=nf && nf!=='-';
+      const mat=(o['Material']||'')+(o['Descrição']?(' — '+o['Descrição']):'');
+      return '<tr>'+
+        '<td>'+fmtDate(o['Data Pedido'])+'</td>'+
+        '<td>'+(o['Unidade']||'—')+'</td>'+
+        '<td>'+(o['Descrição Cliente']||'—')+'</td>'+
+        '<td style="font-size:12px">'+(mat||'—')+'</td>'+
+        '<td style="text-align:right">'+(o['Qtde']||'—')+'</td>'+
+        '<td style="text-align:right;font-weight:600">'+fmtBR(o['Total c/ Desconto'])+'</td>'+
+        '<td>'+(o['Status']||'—')+'</td>'+
+        '<td style="text-align:center">'+(nfOk?nf:'—')+'</td>'+
+        '<td>'+fmtDate(o['Data Entrega'])+'</td>'+
+      '</tr>';
+    }).join('');
+  }
+  const fonte=document.getElementById('fb-fonte');
+  if(fonte){
+    const liveMode = YFB_CSV_URL.indexOf('yfb.csv')===-1;
+    fonte.innerHTML = (liveMode?'🔗 Conectado à planilha online':'📄 Base atual (snapshot)')+' · '+YFB_DATA.length+' registros carregados';
+  }
+}
+
+function kpiFB(label,val,sub){
+  return '<div class="metric"><div class="metric-label">'+label+'</div><div class="metric-value">'+val+'</div>'+(sub?'<div class="metric-sub">'+sub+'</div>':'')+'</div>';
+}
 
 // ── FILTRO EVENTO DASHBOARD & GRÁFICOS ──
 let dashEvFiltro = new Set();
@@ -1177,9 +1326,6 @@ document.addEventListener('click',e=>{
   const gw=document.getElementById('graf-ev-filter-wrap');
   if(gw&&!gw.contains(e.target)&&grafEvOpen){grafEvOpen=false;document.getElementById('graf-ev-filter-dropdown').classList.remove('open');}
 });
-
-
-
 
 // ── FILTRO CENTRO DE CUSTO DASHBOARD & GRÁFICOS ──
 let dashCCFiltro = new Set();
@@ -1329,7 +1475,6 @@ function aplicarGrafEvFiltro(){
   else{label.textContent=`${grafEvFiltro.size} evento${grafEvFiltro.size>1?'s':''} selecionado${grafEvFiltro.size>1?'s':''}`;btn.classList.add('active');}
   renderGraficos();
 }
-
 
 // ── MODO GRÁFICO ──
 let grafModo = 'receita'; // 'receita' ou 'orc'
@@ -1652,8 +1797,6 @@ function renderComparativoAnual(){
   });
 }
 
-
-
 function renderGrafResumo(gFilt){
   const el=document.getElementById('graf-resumo-content');
   if(!el) return;
@@ -1767,7 +1910,6 @@ function renderGrafResumo(gFilt){
   if(!html) html='<p style="font-size:12px;color:var(--text3)">Nenhum resultado para analisar com os filtros aplicados.</p>';
   el.innerHTML=html;
 }
-
 
 function renderGrafDRE(gFilt){
   const el=document.getElementById('graf-dre-content');
@@ -1970,7 +2112,6 @@ function renderGraficos(){
     options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fmtBR(c.raw)}}},scales:{x:{ticks:{callback:v=>'R$'+(Math.abs(v)>=1000?(v/1000).toFixed(0)+'k':v),font:{size:10}},grid:{color:'rgba(0,0,0,0.04)'}},y:{ticks:{font:{size:10}},grid:{display:false}}}}
   });
 
-
   if(charts.part) charts.part.destroy();
   const gpart=gFilt.filter(g=>g.inscritos||g.pagantes);
   const evPart=gpart.map(g=>{const ev=EVENTOS.find(e=>e.id===g.evento_id);return ev?ev.nome:g.evento_id;});
@@ -2067,8 +2208,6 @@ function renderGraficos(){
     legCC.innerHTML='<span style="font-size:12px;color:var(--text3)">Sem dados de centro de custo</span>';
   }
 
-
-
   if(charts.efic) charts.efic.destroy();
   const gefic=gFilt.filter(g=>g.orcamento);
   const evEfic=gefic.map(g=>{const ev=EVENTOS.find(e=>e.id===g.evento_id);return ev?ev.nome:g.evento_id;});
@@ -2131,8 +2270,6 @@ async function excluirEvento(id){
   if(resDelEv.error){toast('Erro ao excluir.',true);return;}
   toast('Evento excluído.'); await recarregarTela();
 }
-
-
 
 // ── FORMATAÇÃO MOEDA ──
 function formatCurrencyField(input, fieldId){
@@ -2595,8 +2732,6 @@ function editarItem(id){
   document.getElementById('modal-item').classList.add('open');
 }
 
-
-
 async function toggleItemField(id, field, value){
   const it=ITENS.find(i=>i.id===id);
   if(it) it[field]=value;
@@ -2665,7 +2800,6 @@ async function excluirItem(id){
   await sbQuery(()=>sb.from('itens_orcamento').delete().eq('id',id));
   toast('Item removido.'); await recarregarTela();
 }
-
 
 // ── BUSCA EVENTO NO MODAL ORÇAMENTO ──
 let gastoEvIdx = -1;
@@ -2792,7 +2926,6 @@ function aplicarOrcFiltro(){
   }
   renderOrcamento();
 }
-
 
 function irParaOrcamento(evId){
   // Navigate to Orçamento page and pre-select the event
@@ -3331,7 +3464,6 @@ function exportExcel(){
   XLSX.writeFile(wb,`EVENTOS_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.xlsx`);
   toast('Excel exportado!');
 }
-
 
 // ── FORÇA MAIÚSCULAS ──
 document.querySelectorAll('.upper-input').forEach(el => {
