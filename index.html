@@ -712,6 +712,12 @@ tr.item-pendente:hover td{background:#fff5dc;}
       </div>
       <div id="fb-fonte" style="font-size:11px;color:var(--text3);margin-bottom:10px"></div>
       <div class="metrics" id="fb-kpis"></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;margin-bottom:12px">
+        <div class="card"><div class="card-title">Faturamento por mês</div><div style="height:220px"><canvas id="fb-ch-mes"></canvas></div></div>
+        <div class="card"><div class="card-title">Kits vendidos por produto</div><div style="height:220px"><canvas id="fb-ch-prod"></canvas></div></div>
+        <div class="card"><div class="card-title">Faturamento por unidade</div><div style="height:220px"><canvas id="fb-ch-uni"></canvas></div></div>
+        <div class="card"><div class="card-title">Faturamento por status</div><div style="height:220px"><canvas id="fb-ch-status"></canvas></div></div>
+      </div>
       <div class="card">
         <div class="tbl-wrap ctrl-scroll">
           <table style="table-layout:auto">
@@ -1260,6 +1266,7 @@ function fbRender(){
     kpiFB('Kits vendidos', fmtN(kits), dados.length+' itens') +
     kpiFB('Pedidos', fmtN(pedidos), '') +
     kpiFB('Unidades', fmtN(unis), '');
+  fbGraficos(dados);
   const tb=document.getElementById('tb-fb');
   if(!dados.length){ tb.innerHTML='<tr><td colspan="9" style="padding:18px;text-align:center;color:var(--text3)">Nenhum pedido para os filtros selecionados.</td></tr>'; }
   else {
@@ -1284,6 +1291,40 @@ function fbRender(){
     const liveMode = YFB_CSV_URL.indexOf('yfb.csv')===-1;
     fonte.innerHTML = (liveMode?'🔗 Conectado à planilha online':'📄 Base atual (snapshot)')+' · '+YFB_DATA.length+' registros carregados';
   }
+}
+
+function fbGraficos(dados){
+  if(typeof Chart==='undefined') return;
+  const PAL=['#1a56a0','#2d6a1f','#e0a82e','#5bbfbc','#9b2020','#4a3a99','#8a5a00','#6b6760'];
+  const money=v=>fmtBR(v);
+  const destroi=k=>{ if(charts[k]){try{charts[k].destroy()}catch(e){}} };
+  const porMes={},porProd={},porUni={},porSt={};
+  dados.forEach(o=>{
+    const tot=parseN(o['Total c/ Desconto'])||0, qt=parseN(o['Qtde'])||0;
+    const mes=(o['Data Pedido']||'').substring(0,7); if(mes) porMes[mes]=(porMes[mes]||0)+tot;
+    const prod=(o['Descrição']||o['Material']||'—').trim(); if(prod) porProd[prod]=(porProd[prod]||0)+qt;
+    const uni=(o['Unidade']||'—').trim(); porUni[uni]=(porUni[uni]||0)+tot;
+    const st=(o['Status']||'—').trim(); porSt[st]=(porSt[st]||0)+tot;
+  });
+  const base={responsive:true,maintainAspectRatio:false};
+  const eixoMoeda={ticks:{callback:v=>'R$ '+Number(v).toLocaleString('pt-BR')}};
+  // Faturamento por mês
+  const mK=Object.keys(porMes).sort();
+  const mLab=mK.map(k=>{const p=k.split('-');return p[1]+'/'+p[0];});
+  destroi('fbMes'); const c1=document.getElementById('fb-ch-mes');
+  if(c1) charts['fbMes']=new Chart(c1,{type:'bar',data:{labels:mLab,datasets:[{data:mK.map(k=>porMes[k]),backgroundColor:'#1a56a0'}]},options:{...base,plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>money(x.parsed.y)}}},scales:{y:eixoMoeda}}});
+  // Kits por produto (top 8)
+  const pS=Object.entries(porProd).sort((a,b)=>b[1]-a[1]).slice(0,8);
+  destroi('fbProd'); const c2=document.getElementById('fb-ch-prod');
+  if(c2) charts['fbProd']=new Chart(c2,{type:'bar',data:{labels:pS.map(e=>e[0].length>30?e[0].slice(0,30)+'…':e[0]),datasets:[{data:pS.map(e=>e[1]),backgroundColor:'#2d6a1f'}]},options:{...base,indexAxis:'y',plugins:{legend:{display:false},tooltip:{callbacks:{label:x=>fmtN(x.parsed.x)+' kits'}}}}});
+  // Faturamento por unidade
+  const uK=Object.keys(porUni);
+  destroi('fbUni'); const c3=document.getElementById('fb-ch-uni');
+  if(c3) charts['fbUni']=new Chart(c3,{type:'doughnut',data:{labels:uK,datasets:[{data:uK.map(k=>porUni[k]),backgroundColor:PAL}]},options:{...base,plugins:{legend:{position:'bottom',labels:{boxWidth:12,font:{size:10}}},tooltip:{callbacks:{label:x=>x.label+': '+money(x.parsed)}}}}});
+  // Faturamento por status
+  const sK=Object.keys(porSt);
+  destroi('fbStatus'); const c4=document.getElementById('fb-ch-status');
+  if(c4) charts['fbStatus']=new Chart(c4,{type:'doughnut',data:{labels:sK,datasets:[{data:sK.map(k=>porSt[k]),backgroundColor:PAL}]},options:{...base,plugins:{legend:{position:'bottom',labels:{boxWidth:12,font:{size:10}}},tooltip:{callbacks:{label:x=>x.label+': '+money(x.parsed)}}}}});
 }
 
 function kpiFB(label,val,sub){
